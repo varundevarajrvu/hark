@@ -76,6 +76,16 @@ flowchart LR
 
 Your chats, memories and vault are stored on your server. The model you pick does receive your messages, your memories, and your account name and email with them. On Gemini's free tier, Google may use that content to improve its products. To keep the model local too, point Vector at your own model server, such as Ollama. If you use voice, your browser's or phone's own speech service handles the audio, and it may do that in its cloud.
 
+## Why I built this
+
+I wanted an assistant that could do the job, not just tell me how.
+
+The decision I care about most is that the approval rules live in code, not in the prompt. The easier way was to tell the model to ask first, but a web page it reads could talk it out of that. I hold my desktop agent, Nyxa, to the same rule: no model output can give itself more trust.
+
+I built it with Claude writing the code. My part was the idea, the approval rules, sending the first design back, and asking for free models so it runs without a paid key.
+
+Next I'd add phone alerts. Right now a request waits unseen until you open the app, and if you take longer than 15 minutes, it expires.
+
 ## Known limits
 
 - The check on buttons looks for words. A submit button labelled "Continue" is not caught.
