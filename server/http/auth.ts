@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { config } from '../core/config.ts';
 import { audit, sessions, users } from '../core/db.ts';
+import { isValidTimezone } from '../core/schedule.ts';
 import type { Id, User } from '../../shared/types.ts';
 import { HttpError, parse } from './errors.ts';
 import type { StreamRegistry } from './sse.ts';
@@ -106,6 +107,8 @@ const signupBody = z.object({
   password: z.string()
     .min(MIN_PASSWORD_LENGTH, `Use a password of at least ${MIN_PASSWORD_LENGTH} characters.`)
     .max(MAX_PASSWORD_LENGTH, `Use a password of at most ${MAX_PASSWORD_LENGTH} characters.`),
+  /** Reported by the browser. A missing or unknown one never blocks a sign-up: the account starts on UTC. */
+  timezone: z.string().trim().min(1).max(100).refine(isValidTimezone).optional().catch(undefined),
 });
 const loginBody = z.object({ email: z.string().trim().max(254), password: z.string().max(MAX_PASSWORD_LENGTH) });
 
@@ -122,7 +125,7 @@ export function publicAuthRoutes(app: FastifyInstance): void {
     const passwordHash = await hashPassword(body.password);
     let user: User;
     try {
-      user = users.create({ email: body.email, name: body.name, passwordHash });
+      user = users.create({ email: body.email, name: body.name, passwordHash, timezone: body.timezone });
     } catch (err) {
       // Two sign-ups for the same address raced past the check above.
       if (/UNIQUE/i.test((err as Error).message)) throw new HttpError(409, 'An account with that email already exists.');

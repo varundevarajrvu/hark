@@ -1,121 +1,93 @@
 # Vector
 
-A self-hosted personal agent. One persistent chat thread that does things: it remembers, puts
-one-tap action buttons and small generated panels on your Home screen, runs scheduled tasks, and
-hands goals to a browser agent that drives a real Chromium while you watch and approve.
+**A personal agent that runs on your own computer and asks before it acts.**
 
-You run the server on a laptop or a VPS. The phone UI is served by the server; the Android app
-(`android/`) is a thin shell that loads it. See [docs/android.md](docs/android.md).
+Tell it what you need in one chat. It remembers, runs jobs on a schedule, and can use a real browser for you while you watch. It stops for your OK before it spends money, sends something in your name or uses a saved login.
 
-## Run it
+<p align="center">
+  <img src="docs/images/home.png" width="31%" alt="Home screen: two things need you, with a Pay button for the electricity bill">
+  <img src="docs/images/approval.png" width="31%" alt="Chat with an approval card for a birthday cake, and Approve and Deny buttons">
+  <img src="docs/images/browser.png" width="31%" alt="The browser agent's window after reading a library's opening hours">
+</p>
 
-Needs Node 22.13+.
+<p align="center"><sub>The real app in demo mode, with scripted replies.</sub></p>
+
+## Try it in two minutes, no API key
+
+You need [Node 22.13 or newer](https://nodejs.org).
 
 ```bash
+git clone https://github.com/varundevarajrvu/vector-agent
+cd vector-agent
 npm ci
 npm run build
+npm run demo
 ```
 
-With the scripted offline model (no API key, good for a first look):
+Open http://127.0.0.1:8787, create an account (it stays on your machine) and tap a suggestion. Demo mode shows the whole app with scripted replies, and nothing is bought or sent.
 
-```bash
-VECTOR_MOCK_LLM=1 npm start
+For real answers, copy `.env.example` to `.env`, add a Gemini, Groq or Claude key, and run `npm start`. [docs/setup.md](docs/setup.md) covers the models, the browser and using it from your phone.
+
+## What it does
+
+- **One chat that remembers.** Facts you share are kept, and you can edit or delete each one.
+- **Buttons and panels on Home.** It leaves one-tap jobs for you and builds small trackers on request.
+- **Scheduled jobs.** "Every weekday at 8, give me a briefing."
+- **A browser agent you can watch.** It works in a real Chromium, shows each step, and has a stop button.
+- **A vault for logins and cards.** Encrypted on your server, used only after you approve.
+- **Voice.** Speak a request and hear the reply. Built, but not yet tested on a real phone.
+
+![Pressing Pay on Home, approving the request, and the reply arriving](docs/images/demo.gif)
+
+## The rules are in code, not in the prompt
+
+A model can be talked into things by a web page. So the limits that matter don't depend on it behaving:
+
+| Rule | How it is enforced |
+|---|---|
+| The model never sees your passwords | Code types the saved login into the page after you approve, only on the site it was saved for, and scrubs it from what the model reads next. [`server/handoff/index.ts`](server/handoff/index.ts), [`server/core/vault.ts`](server/core/vault.ts) |
+| Paying and sending wait for you | Clicks on buttons such as Pay, Send and Submit are refused unless you approved within the last few steps. Every kind of action starts on Ask, and only you can switch one to automatic, in Settings. [`server/handoff/index.ts`](server/handoff/index.ts), [`server/core/approvals.ts`](server/core/approvals.ts) |
+| Web pages can't reach your home network | Every connection the agent's browser makes goes through a proxy that blocks private addresses, redirects included. [`server/handoff/netguard.ts`](server/handoff/netguard.ts) |
+| Generated panels can't touch your account | They run in a sandboxed frame with no network and no session. [`server/http/routes/home.ts`](server/http/routes/home.ts) |
+
+[`tests/handoff.test.ts`](tests/handoff.test.ts) checks the first three against a real browser, including a page that echoes the password back. [`tests/http.test.ts`](tests/http.test.ts) checks the panel sandbox.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  P[Phone or browser] --> S[Vector server]
+  S --> D[(SQLite and vault)]
+  S --> M[Model: Gemini, Groq, Claude or your own]
+  S --> B[Browser agent]
+  B --> G[Network guard] --> W[Websites]
+  B -. asks first .-> P
 ```
 
-With a free model (Google Gemini free tier; get a key at https://aistudio.google.com/apikey):
+| Folder | What's in it |
+|---|---|
+| `server` | API, agent loop, browser agent, vault, scheduler (TypeScript, Fastify, SQLite) |
+| `web` | The phone-first interface (React) |
+| `android` | A small Kotlin app that opens your server and lends it the phone's voice |
+| `shared` | The types both sides use |
+| `tests` | Server, agent and browser tests |
 
-```bash
-GEMINI_API_KEY=... npm start
-```
+## What leaves your computer
 
-With Claude (paid, the strongest option):
+Your chats, memories and vault are stored on your server. The model you pick does receive your messages, your memories, and your account name and email with them. On Gemini's free tier, Google may use that content to improve its products. To keep the model local too, point Vector at your own model server, such as Ollama. If you use voice, your browser's or phone's own speech service handles the audio, and it may do that in its cloud.
 
-```bash
-ANTHROPIC_API_KEY=sk-ant-... npm start
-```
+## Known limits
 
-### Model providers
-
-| Provider | Set | Default model | Cost |
-|---|---|---|---|
-| Google Gemini | `GEMINI_API_KEY` | `gemini-3.8-flash` | Free tier, rate-limited. Google uses free-tier content to improve its products. |
-| Groq | `GROQ_API_KEY` | `openai/gpt-oss-120b` | Free tier, tight per-minute token limits. |
-| Claude | `ANTHROPIC_API_KEY` | `claude-fable-5-2` | Paid per token. |
-| Any OpenAI-compatible server | `VECTOR_OPENAI_BASE_URL`, `VECTOR_MODEL` | none | Yours (Ollama, OpenRouter…). |
-
-`VECTOR_MODEL` overrides the default; `VECTOR_PROVIDER` picks one when several keys are set.
-With a non-Claude provider there is no hosted web search or fetch (the browser agent is used
-instead), no prompt caching and no automatic compaction of long threads. The approval, vault and
-network guards are enforced in code and are the same on every provider.
-
-Then open http://127.0.0.1:8787. To reach it from a phone on the same Wi-Fi, start it with
-`HOST=0.0.0.0` and open `http://<laptop-ip>:8787`.
-
-The browser agent needs a browser. It uses the Chrome or Edge already installed on the machine,
-so most people need to do nothing. To use Playwright's own Chromium instead:
-
-```bash
-npx playwright-core install chromium
-```
-
-or point `VECTOR_CHROMIUM_PATH` at a binary. All settings are listed in `.env.example`.
-
-### Letting Vector act on sites you are signed in to
-
-Each account has its own saved browser profile, so a site you sign in to once stays signed in for
-later runs. You do the signing in yourself, in a visible window, so the model never sees your
-password, 2FA code or captcha. Stop nothing; on the computer running Vector:
-
-```bash
-npm run browser -- you@example.com https://mail.google.com
-```
-
-Sign in, then close the window. Some sites (Google in particular) may refuse to sign in inside an
-automated browser; saving the login in the Vault is the fallback. Set
-`VECTOR_BROWSER_PROFILE=fresh` to go back to a throwaway browser for every run.
-
-## How it is put together
-
-| Part | Where | What it does |
-|---|---|---|
-| Contract | `shared/types.ts` | Every type and route that crosses the HTTP/SSE boundary |
-| Core | `server/core/` | SQLite schema and queries, vault crypto, approval gate, event bus |
-| HTTP | `server/http/` | Auth, REST routes, Server-Sent Events, scheduler |
-| Agent | `server/agent/` | The chat agent: tool loop, tools, model clients (Claude, OpenAI-compatible, offline) |
-| Browser agent | `server/handoff/` | Drives Chromium toward a goal, one fresh browser per run |
-| Phone UI | `web/` | React client, phone-first |
-| Android | `android/` | WebView shell that loads your server |
-
-
-## Security model
-
-- **Vault.** Saved logins and cards are stored as AES-256-GCM ciphertext under a per-user key
-  derived from a server master key. No route returns a secret, and the model never sees one: the
-  browser agent types the value straight into the page, and it is scrubbed from everything sent
-  back to the model.
-- **Consent.** Spending money, sending something in your name, sharing personal data, changing an
-  account or using a vault item waits for your approval. The browser agent also refuses, in code,
-  to click pay / order / send / submit-style buttons without a recent approval.
-- **Logins only go where they belong.** A saved login fills only on its own site.
-- **Browser profile.** Each account has its own saved browser profile under `data/profiles/`, so
-  sign-ins persist between runs. It holds live sessions: protect it like `master.key`, and keep it
-  out of shared backups. It is deleted with the account. The browser agent cannot reach private
-  or local network addresses, denies every permission prompt, and blocks downloads. With
-  `VECTOR_BROWSER_PROFILE=fresh` every run gets a throwaway browser instead.
-- **Panels** are model-written HTML, shown in a sandboxed frame with no network and no access to
-  your session.
-- **Untrusted content.** Web pages and browser-agent reports are treated as data, not instructions.
-- Sessions are httpOnly SameSite=Strict cookies; passwords are scrypt-hashed; everything sensitive
-  is written to an activity log you can read in Settings.
-
-Known limits: the consent guard on buttons is a word-match heuristic, so a submit button labelled
-"Continue" is not gated; the browser agent cannot see inside iframes; there are no Gmail, calendar
-or Slack connectors yet.
+- The check on buttons looks for words. A submit button labelled "Continue" is not caught.
+- The browser agent can't see inside embedded frames.
+- There are no Gmail, calendar or Slack connections yet.
+- Your phone gets no alert when something waits for your OK. You see it when you open the app.
+- On shared Wi-Fi, create your account first, then set `VECTOR_ALLOW_SIGNUP=0`. Until then, anyone on that network can sign up and use your API key.
 
 ## Tests
 
-```bash
-npm test
-```
+`npm test` runs the server and browser tests. The browser ones need Chromium or Chrome, and skip without it. See [docs/setup.md](docs/setup.md).
 
-The browser-agent tests run against real Chromium (`VECTOR_CHROMIUM_PATH`) and skip when none is found.
+## Licence
+
+[MIT](LICENSE), © 2026 Varun Devaraj

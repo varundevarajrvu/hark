@@ -284,7 +284,13 @@ export type ServerEvent =
 // GET    /export                                       → application/json download of all the user's data (no secrets)
 // DELETE /account                { password }          → { ok: true }        (erases everything)
 
-export interface SignupBody { email: string; password: string; name: string }
+export interface SignupBody {
+  email: string;
+  password: string;
+  name: string;
+  /** The browser's IANA zone. Unknown or missing: the account starts on UTC. */
+  timezone?: string;
+}
 export interface LoginBody { email: string; password: string }
 export interface TaskBody { title: string; prompt: string; cron: string; timezone?: string; enabled?: boolean }
 export type VaultCreateBody =

@@ -4,5 +4,5 @@
     "strict": true, "noUncheckedIndexedAccess": true, "skipLibCheck": true, "noEmit": true,
     "allowImportingTsExtensions": true, "verbatimModuleSyntax": true, "types": ["node"]
   },
-  "include": ["./**/*.ts", "../shared/**/*.ts", "../tests/**/*.ts"]
+  "include": ["./**/*.ts", "../scripts/**/*.ts", "../shared/**/*.ts", "../tests/**/*.ts"]
 }

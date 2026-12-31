@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 process.env.VECTOR_MASTER_KEY = Buffer.alloc(32, 7).toString('base64');
+import { resolveApproval } from '../server/core/approvals.ts';
 import { subscribe } from '../server/core/bus.ts';
-import { memories, messages, panels, resetDbForTests, tasks, threads, users } from '../server/core/db.ts';
+import { actions, approvalRows, memories, messages, panels, resetDbForTests, tasks, threads, users } from '../server/core/db.ts';
 import { AgentBusyError } from '../server/core/runtime.ts';
 import type { HandoffRuntime } from '../server/core/runtime.ts';
 import { vault } from '../server/core/vault.ts';
@@ -308,5 +309,71 @@ describe('orchestrator turn', () => {
       if (saved === undefined) delete process.env.VECTOR_BROWSER_PROFILE;
       else process.env.VECTOR_BROWSER_PROFILE = saved;
     }
+  });
+
+  describe('offline model', () => {
+    /** Run one turn on the offline model, answering any approval, and return the text it said. */
+    async function say(text: string, answer: 'approve' | 'deny' = 'approve'): Promise<string> {
+      const stop = subscribe(user, (e) => {
+        if (e.type === 'approval.requested') setImmediate(() => resolveApproval(user, e.approval.id, answer));
+      });
+      try {
+        const agent = createAgentRuntime({ handoff: noHandoff, llm: createOfflineClient() });
+        expect(await agent.startTurn({ userId: user, threadId: thread, text }).done).toBe('ok');
+      } finally {
+        stop();
+      }
+      return visible().at(-1)!.parts.flatMap((p) => (p.type === 'text' ? [p.text] : [])).join('\n');
+    }
+
+    it('a pressed Pay button asks for approval and does not add another button', async () => {
+      const said = await say('[Action button: Pay — Pay the electricity bill by Friday] Pay the electricity bill by Friday');
+      expect(actions.listActive(user)).toEqual([]);
+      expect(approvalRows.list(user).map((a) => [a.kind, a.summary, a.status])).toEqual([['purchase', 'Pay the electricity bill by Friday', 'approved']]);
+      expect(said).toContain('demo mode');
+      expectValidHistory();
+    });
+
+    it('any other pressed button gets one line and no tool call', async () => {
+      expect(await say('[Action button: Do — todo: renew my passport] todo: renew my passport')).toContain('Demo mode');
+      expect(actions.listActive(user)).toEqual([]);
+      expect(visible().at(-1)!.parts.map((p) => p.type)).toEqual(['text']);
+    });
+
+    it('a scheduled run does not schedule itself again, and a panel reply does not add a panel', async () => {
+      expect(await say('[Scheduled task: Every day at 9, brief me] Every day at 9, brief me')).toContain('Every day at 9, brief me');
+      expect(tasks.list(user)).toEqual([]);
+      expect(await say('[About the panel "Habit tracker" (panel id pnl_1)] make this tracker weekly')).toContain('Habit tracker');
+      expect(panels.list(user)).toEqual([]);
+      expect(visible().at(-1)!.parts.map((p) => p.type)).toEqual(['text']);
+    });
+
+    it('reads the time and the days out of a schedule request', async () => {
+      const cases: Array<[string, string]> = [
+        ['Every weekday at 8, give me a briefing', '0 8 * * 1-5'],
+        ['Every day at 8:30pm, plan tomorrow', '30 20 * * *'],
+        ['Every day at 20:30, plan tomorrow', '30 20 * * *'],
+        ['Remind me every day at 9am to stretch', '0 9 * * *'],
+        ['Every day at 12am, back up', '0 0 * * *'],
+        ['Every day at 12:15 pm, lunch', '15 12 * * *'],
+        ['Every Friday at 6 pm, sum up my week', '0 18 * * 5'],
+        ['Every week, sum up my inbox', '0 9 * * 1'],
+        ['Every day, give me 3 ideas', '0 9 * * *'],
+        ['Every day at 99, nonsense', '0 9 * * *'],
+      ];
+      for (const [text] of cases) await say(text);
+      const byTitle = new Map(tasks.list(user).map((t) => [t.title, t.cron]));
+      expect(cases.map(([text]) => [text, byTitle.get(text)])).toEqual(cases);
+    });
+
+    it('after a decision it speaks to the user, never repeating the note meant for the model', async () => {
+      const denied = await say('Order a birthday cake for Friday', 'deny');
+      expect(denied).toContain("Okay, I didn't do it.");
+      expect(denied).not.toMatch(/another way|Tell the user/);
+      const approved = await say('Order a birthday cake for Friday', 'approve');
+      expect(approved).toMatch(/nothing was bought/i);
+      expect(approved).toContain('demo mode');
+      expectValidHistory();
+    });
   });
 });

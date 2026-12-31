@@ -2,6 +2,7 @@
   "name": "vector",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Vector — a self-hosted personal agent: one persistent thread, memory, action buttons, panels, scheduled tasks, an encrypted vault and a browser agent with approval gates.",
   "engines": {
@@ -9,11 +10,13 @@
   },
   "scripts": {
     "dev": "concurrently -k -n server,web \"npm:dev:server\" \"npm:dev:web\"",
-    "dev:server": "tsx watch server/main.ts",
+    "dev:server": "tsx watch --env-file-if-exists=.env server/main.ts",
     "dev:web": "vite --config web/vite.config.ts",
     "build": "vite build --config web/vite.config.ts",
-    "start": "tsx server/main.ts",
-    "browser": "tsx server/handoff/signin.ts",
+    "start": "tsx --env-file-if-exists=.env server/main.ts",
+    "demo": "tsx --env-file=.env.demo server/main.ts",
+    "shots": "tsx scripts/screenshots.ts",
+    "browser": "tsx --env-file-if-exists=.env server/handoff/signin.ts",
     "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
     "test": "vitest run"
   },

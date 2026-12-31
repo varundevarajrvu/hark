@@ -11,12 +11,19 @@ import { speechMode } from '../lib/speech.ts';
 import { silence, startTalk, useVoiceOut } from '../lib/voiceOut.ts';
 import { TalkSurface } from './talk.tsx';
 
-export const STARTER_PROMPTS = [
+const STARTER_PROMPTS = [
   "Remember that I'm vegetarian",
   'Build me a panel that tracks my reading streak',
   'Every weekday at 8, give me a briefing',
   'Find the cheapest direct flight BLR → DEL next Friday',
 ];
+
+/** The scripted demo model cannot search for a flight, so demo mode offers the approval card instead. */
+const DEMO_STARTER_PROMPTS = [...STARTER_PROMPTS.slice(0, -1), 'Order a birthday cake for Friday'];
+
+export function useStarterPrompts(): string[] {
+  return useStore((s) => s.llm?.mock) ? DEMO_STARTER_PROMPTS : STARTER_PROMPTS;
+}
 
 // ───────────────────────── Composer ─────────────────────────
 
@@ -269,6 +276,7 @@ export const DEMO_NOTE = 'Demo mode · scripted replies · add a model key on th
 
 function EmptyThread(props: { title?: string; body?: string; disabled: boolean; onPick: (text: string) => void }) {
   const mock = useStore((s) => Boolean(s.llm?.mock));
+  const starters = useStarterPrompts();
   const canTalk = useVoiceOut((v) => v.canTalk);
   const canSpeak = useMemo(() => speechMode() !== null, []);
   const custom = props.title !== undefined;
@@ -305,7 +313,7 @@ function EmptyThread(props: { title?: string; body?: string; disabled: boolean; 
           ) : null}
         </div>
         <div className="prompt-chips">
-          {STARTER_PROMPTS.map((prompt) => (
+          {starters.map((prompt) => (
             <PromptChip key={prompt} text={prompt} onPick={props.onPick} disabled={props.disabled} />
           ))}
         </div>
@@ -352,12 +360,14 @@ export function ThreadView(props: { threadId: Id; strip?: ReactNode; emptyTitle?
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
+  const lastTop = useRef(0);
   const anchor = useRef<{ height: number; top: number; firstId: Id | undefined } | null>(null);
   const emptyNow = useRef(false);
 
   useEffect(() => {
     setOpenThread(threadId);
     stick.current = true;
+    lastTop.current = 0;
     void loadThread(threadId);
     return () => setOpenThread(null);
   }, [threadId]);
@@ -371,6 +381,7 @@ export function ThreadView(props: { threadId: Id; strip?: ReactNode; emptyTitle?
       if (stick.current && !anchor.current && !emptyNow.current) el.scrollTop = el.scrollHeight;
     });
     observer.observe(inner);
+    observer.observe(el); // the consent bar and the keyboard shrink the view itself
     return () => observer.disconnect();
   }, []);
 
@@ -402,7 +413,11 @@ export function ThreadView(props: { threadId: Id; strip?: ReactNode; emptyTitle?
   const onScroll = () => {
     const el = scroller.current;
     if (!el) return;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    // Only scrolling up means "stop following". A tall card (an approval, say) can land between our own
+    // scroll and this event, which leaves a gap below that the user did not make.
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 96) stick.current = true;
+    else if (el.scrollTop < lastTop.current) stick.current = false;
+    lastTop.current = el.scrollTop;
     if (el.scrollTop < 160 && thread.loaded) older();
   };
 

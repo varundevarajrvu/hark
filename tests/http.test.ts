@@ -128,6 +128,18 @@ describe('auth', () => {
     expect(missing.json().error).toBeTruthy();
   });
 
+  it('starts a new account in the timezone the browser reports, or UTC when it is missing or unknown', async () => {
+    const zoneOf = async (email: string, timezone?: unknown) => {
+      const res = await app.inject({ method: 'POST', url: '/api/auth/signup', payload: { email, password: PASSWORD, name: 'A', timezone } });
+      expect(res.statusCode).toBe(200);
+      return res.json().user.settings.timezone;
+    };
+    expect(await zoneOf('a@x.dev', 'Asia/Kolkata')).toBe('Asia/Kolkata');
+    expect(await zoneOf('b@x.dev')).toBe('UTC');
+    expect(await zoneOf('c@x.dev', 'Mars/Olympus')).toBe('UTC');
+    expect(await zoneOf('d@x.dev', 42)).toBe('UTC');
+  });
+
   it('rate-limits sign-in attempts', async () => {
     const codes: number[] = [];
     for (let i = 0; i < 12; i++) {
@@ -263,7 +275,7 @@ describe('panels', () => {
     expect(frame.headers['content-type']).toMatch(/^text\/html/);
     expect(frame.body).toBe('<script>document.title = document.cookie</script>');
     expect(frame.headers['content-security-policy']).toBe(
-      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
+      "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'");
     expect(frame.headers['cache-control']).toBe('no-store');
     expect(frame.headers['x-content-type-options']).toBe('nosniff');
     // The list never carries the HTML.
