@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { publish } from '../../core/bus.ts';
-import { actions, panels, projects, specialties, tasks, threads } from '../../core/db.ts';
+import { actions, approvalRows, panels, projects, specialties, tasks, threads } from '../../core/db.ts';
 import { AgentBusyError } from '../../core/runtime.ts';
 import { isValidTimezone, nextRun } from '../../core/schedule.ts';
 import type { AppContext } from '../context.ts';
@@ -72,6 +72,7 @@ export function homeRoutes(app: FastifyInstance, ctx: AppContext): void {
       publish(userId, { type: 'invalidate', resource: 'actions' });
     };
 
+    const startedAt = Date.now();
     setStatus('running');
     let turn: ReturnType<AppContext['agent']['startTurn']>;
     try {
@@ -87,7 +88,12 @@ export function homeRoutes(app: FastifyInstance, ctx: AppContext): void {
     void turn.done.then((status) => status, () => 'error' as const).then((status) => {
       try {
         // Leave it alone if it was dismissed (or the account deleted) while it ran.
-        if (actions.get(userId, action.id)?.status === 'running') setStatus(status === 'ok' ? 'done' : 'open');
+        if (actions.get(userId, action.id)?.status !== 'running') return;
+        // A turn can end well and still not have done the job: the user said no, or never answered.
+        // A thread runs one turn at a time, so its approvals since the press belong to this one.
+        const refused = approvalRows.list(userId).some((a) =>
+          a.threadId === thread.id && Date.parse(a.createdAt) >= startedAt && (a.status === 'denied' || a.status === 'expired'));
+        setStatus(status === 'ok' && !refused ? 'done' : 'open');
       } catch (err) {
         req.log.error({ err }, 'could not settle action status');
       }

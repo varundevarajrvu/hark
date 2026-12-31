@@ -7,7 +7,7 @@ import { startScheduler } from '../server/http/scheduler.ts';
 import { requestApproval } from '../server/core/approvals.ts';
 import { publish } from '../server/core/bus.ts';
 import {
-  actions, db, handoffRuns, listAudit, messages, panels, resetDbForTests, tasks, threads, users,
+  actions, approvalRows, db, handoffRuns, listAudit, messages, panels, resetDbForTests, tasks, threads, users,
 } from '../server/core/db.ts';
 import { AgentBusyError } from '../server/core/runtime.ts';
 import type { AgentRuntime, HandoffRuntime } from '../server/core/runtime.ts';
@@ -353,6 +353,26 @@ describe('action buttons', () => {
     agent.state.busy = true;
     expect((await a.call('POST', `/actions/${book.id}/run`)).statusCode).toBe(409);
     expect(status(book.id)).toBe('open');
+  });
+
+  it('keeps the button on Home when its approval was denied or expired, and clears it once approved', async () => {
+    const a = await signup('a@x.dev');
+    const threadId = threads.main(a.userId).id;
+    const pay = actions.create(a.userId, { verb: 'Pay', title: 'Rent', prompt: 'Pay the rent' });
+    const press = async (decision: 'denied' | 'expired' | 'approved') => {
+      expect((await a.call('POST', `/actions/${pay.id}/run`)).statusCode).toBe(202);
+      const asked = approvalRows.insert(a.userId, { threadId, kind: 'purchase', summary: 'Pay the rent', detail: {} });
+      approvalRows.resolve(a.userId, asked.id, decision);
+      agent.state.turns.at(-1)!.finish('ok');
+      await tick();
+      await new Promise((resolve) => setTimeout(resolve, 5)); // the next press starts at a later time
+      return actions.get(a.userId, pay.id)!.status;
+    };
+    expect(await press('denied')).toBe('open');
+    expect((await a.call('GET', '/actions')).json().actions).toHaveLength(1);
+    expect(await press('expired')).toBe('open');
+    // The earlier refusals belong to earlier presses and do not hold this one back.
+    expect(await press('approved')).toBe('done');
   });
 });
 
