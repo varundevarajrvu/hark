@@ -15,9 +15,10 @@
     "build": "vite build --config web/vite.config.ts",
     "start": "tsx --env-file-if-exists=.env server/main.ts",
     "demo": "tsx --env-file=.env.demo server/main.ts",
+    "build:web-demo": "vite build --config demo/vite.config.ts",
     "shots": "tsx scripts/screenshots.ts",
     "browser": "tsx --env-file-if-exists=.env server/handoff/signin.ts",
-    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit",
+    "typecheck": "tsc -p server/tsconfig.json --noEmit && tsc -p web/tsconfig.json --noEmit && tsc -p demo/tsconfig.json --noEmit",
     "test": "vitest run"
   },
   "dependencies": {
@@ -38,11 +39,15 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@noble/ciphers": "^2.5.0",
+    "@noble/hashes": "^2.5.1",
     "@types/node": "^26.6.6",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
+    "buffer": "^6.0.3",
     "concurrently": "^10.0.7",
+    "sql.js": "^1.17.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vite": "^8.3.7",

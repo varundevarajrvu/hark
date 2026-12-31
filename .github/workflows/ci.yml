@@ -30,6 +30,8 @@ jobs:
 
       - run: npm run build
 
+      - run: npm run build:web-demo
+
       # The browser-agent tests skip themselves when there is no browser, so fail here instead.
       - name: Find the runner's Chrome
         run: |

@@ -1,0 +1,10 @@
+/* The strip above the app. main.tsx is told to leave STRIP_HEIGHT (vite.config.ts) free for it. */
+.demo-strip {
+  position: relative; z-index: 1; box-sizing: border-box; height: 40px; padding: 0 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: #c9f24b; color: #10120c; font: 14px/1.2 'Geist Variable', system-ui, sans-serif;
+}
+.demo-strip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.demo-strip a { flex: none; padding: 12px 0; color: inherit; font-weight: 600; text-underline-offset: 3px; }
+.demo-loading { padding: 24px 16px; font: 16px/1.5 system-ui, sans-serif; }
+@media (max-width: 560px) { .demo-strip { font-size: 13px; padding: 0 12px; } }

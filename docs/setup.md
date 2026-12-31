@@ -71,6 +71,12 @@ This is plain http, so use it only on your own Wi-Fi. For HTTPS, a VPS or the An
 - Web pages and browser agent reports are treated as information, not instructions.
 - Sensitive actions are written to an activity log you can read in Settings.
 
+## The web demo
+
+`npm run build:web-demo` builds Vector as a static page in `demo/dist`. It runs the real interface, agent loop, approval gate, vault and database code inside the browser tab, with the scripted model. Everything is in memory and gone on reload. The browser agent is left out, because a web page cannot drive a browser.
+
+To host it on GitHub Pages, choose **GitHub Actions** as the source under Settings, Pages. Then run the **Live demo** workflow once from the Actions tab. After that, every push to `main` updates it.
+
 ## Tests
 
 ```bash
