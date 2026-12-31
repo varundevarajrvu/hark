@@ -1,0 +1,41 @@
+name: Live demo
+
+# Publishes the web demo to GitHub Pages. Skipped until Pages is switched on:
+# Settings, Pages, Source: GitHub Actions. Then run it once from the Actions tab.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Build and publish
+    if: github.event_name == 'workflow_dispatch' || github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build:web-demo
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: demo/dist
+      - id: deploy
+        uses: actions/deploy-pages@v4
