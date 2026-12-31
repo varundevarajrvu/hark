@@ -82,7 +82,7 @@ I wanted an assistant that could do the job, not just tell me how.
 
 The decision I care about most is that the approval rules live in code, not in the prompt. The easier way was to tell the model to ask first, but a web page it reads could talk it out of that. I hold my desktop agent, Nyxa, to the same rule: no model output can give itself more trust.
 
-I built it with Claude writing the code. My part was the idea, the approval rules, sending the first design back, and asking for free models so it runs without a paid key.
+I built it with Claude writing the code. My part was the idea and the approval rules.
 
 Next I'd add phone alerts. Right now a request waits unseen until you open the app, and if you take longer than 15 minutes, it expires.
 
