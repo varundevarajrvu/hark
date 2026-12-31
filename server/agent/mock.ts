@@ -74,7 +74,7 @@ function abortError(): Error {
 
 // ───────────────────────── reading the conversation ─────────────────────────
 
-type AnyBlock = { type: string; text?: string; content?: unknown; is_error?: boolean };
+type AnyBlock = { type: string; name?: string; text?: string; content?: unknown; is_error?: boolean };
 
 function blocksOf(message: LlmMessage | undefined): AnyBlock[] {
   if (!message) return [];
@@ -113,10 +113,69 @@ function handoffReport(text: string): { status: string; text: string } | null {
 
 // ───────────────────────── orchestrator script ─────────────────────────
 
+/**
+ * Turns started from a button, a schedule or a panel arrive with a bracketed prefix (see the routes
+ * and the scheduler). Their text often contains the very words that created the thing, so they must
+ * be answered before any keyword is looked at.
+ */
+function prefixedScript(text: string): LlmBlock[] | null {
+  const action = /^\[Action button: (.+?) — (.*?)\] /s.exec(text);
+  if (action) {
+    const [, verb, title] = action as unknown as [string, string, string];
+    if (/^(pay|buy|order)$/i.test(verb)) return askToSpend(title);
+    return [textBlock(`Demo mode: the real agent would now carry out “${title}” and tell you how it went.`)];
+  }
+  const task = /^\[Scheduled task: (.*?)\] /s.exec(text);
+  if (task) return [textBlock(`Demo mode: the real agent would now run “${task[1]}” and leave the result here.`)];
+  const panel = /^\[About the panel "(.*?)" \(panel id [^)]*\)\] /s.exec(text);
+  if (panel) return [textBlock(`Demo mode: the real agent would now change the “${panel[1]}” panel for you.`)];
+  return null;
+}
+
+function askToSpend(what: string): LlmBlock[] {
+  return [
+    textBlock('That spends your money, so I need your go-ahead first.'),
+    toolUseBlock('request_approval', {
+      kind: 'purchase',
+      summary: what.slice(0, 120),
+      detail: { note: 'Demo approval from the offline model. Nothing is bought either way.' },
+    }),
+  ];
+}
+
+const DAYS = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];
+
+/** The cron expression for a lower-cased request such as "every weekday at 8:30pm". 9:00 when it names no time. */
+function cronFrom(lower: string): string {
+  const m =
+    /\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/.exec(lower) ?? /\b(\d{1,2}):(\d{2})\b/.exec(lower) ?? /\bat (\d{1,2})\b/.exec(lower);
+  let hour = m ? Number(m[1]) : 9;
+  let minute = Number(m?.[2] ?? 0);
+  if (m?.[3] && hour <= 12) hour = (hour % 12) + (m[3] === 'pm' ? 12 : 0);
+  if (hour > 23 || minute > 59) [hour, minute] = [9, 0];
+
+  const day = DAYS.findIndex((d) => new RegExp(`\\bevery ${d}\\b`).test(lower));
+  const days = /\bweekdays?\b/.test(lower) ? '1-5' : day >= 0 ? String(day) : /\bevery week\b/.test(lower) ? '1' : '*';
+  return `${minute} ${hour} * * ${days}`;
+}
+
+/** The tool the last assistant message called: what the results now in hand are answering. */
+function lastToolCalled(messages: LlmMessage[]): string | undefined {
+  const call = blocksOf(messages[messages.length - 2]).findLast((b) => b.type === 'tool_use');
+  return call?.name;
+}
+
 function orchestratorScript(messages: LlmMessage[]): LlmBlock[] {
   const last = messages[messages.length - 1];
   const results = toolResults(last);
   if (results.length > 0) {
+    if (lastToolCalled(messages) === 'request_approval') {
+      const { text, isError } = results[0]!;
+      if (!isError) return [textBlock('You approved it. Nothing was bought, because this is demo mode.')];
+      // A refusal carries instructions for the model. Say what it means instead of repeating it.
+      if (text.startsWith('The user declined')) return [textBlock("Okay, I didn't do it.")];
+      if (text.startsWith('The request expired')) return [textBlock("I didn't hear back in time, so I didn't do it.")];
+    }
     // A browser-agent report: say only the report's own text, never the untrusted-content wrapper.
     const report = results.map((r) => handoffReport(r.text)).find(Boolean);
     if (report) {
@@ -130,6 +189,9 @@ function orchestratorScript(messages: LlmMessage[]): LlmBlock[] {
   }
 
   const text = lastUserText(messages).trim();
+  const prefixed = prefixedScript(text);
+  if (prefixed) return prefixed;
+
   const lower = text.toLowerCase();
   const url = URL_RE.exec(text)?.[0];
 
@@ -149,13 +211,9 @@ function orchestratorScript(messages: LlmMessage[]): LlmBlock[] {
     ];
   }
   if (/\b(every|daily|remind me)\b/.test(lower)) {
-    const hour = /\b(\d{1,2})\s*(am|pm)\b/.exec(lower);
-    let h = hour ? Number(hour[1]) % 12 : 9;
-    if (hour?.[2] === 'pm') h += 12;
-    const weekly = /\bevery (week|monday)\b/.test(lower);
     return [
       textBlock('Scheduling that.'),
-      toolUseBlock('schedule_task', { title: text.slice(0, 60), prompt: text, cron: weekly ? `0 ${h} * * 1` : `0 ${h} * * *` }),
+      toolUseBlock('schedule_task', { title: text.slice(0, 60), prompt: text, cron: cronFrom(lower) }),
     ];
   }
   if (/\b(action|todo|to-do|bill)\b/.test(lower)) {
@@ -171,16 +229,7 @@ function orchestratorScript(messages: LlmMessage[]): LlmBlock[] {
       }),
     ];
   }
-  if (/\b(buy|order|purchase|pay for)\b/.test(lower)) {
-    return [
-      textBlock('That spends your money, so I need your go-ahead first.'),
-      toolUseBlock('request_approval', {
-        kind: 'purchase',
-        summary: text.slice(0, 120),
-        detail: { note: 'Demo approval from the offline model. Nothing is bought either way.' },
-      }),
-    ];
-  }
+  if (/\b(buy|order|purchase|pay for)\b/.test(lower)) return askToSpend(text);
   if (url) return [textBlock('Handing this to the browser agent.'), toolUseBlock('handoff', { goal: text, start_url: url })];
   if (/\b(browse|go to|open)\b/.test(lower)) {
     // The scripted browser agent can only open a URL it is given, so do not start a run that cannot succeed.
@@ -226,8 +275,9 @@ const DEMO_PANEL_HTML = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Habit tracker</title>
 <style>
-  :root { color-scheme: light dark; --bg:#fff; --fg:#15171a; --muted:#6b7280; --line:#e5e7eb; --accent:#2563eb; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#15171a; --fg:#f3f4f6; --muted:#9ca3af; --line:#2c3037; --accent:#60a5fa; } }
+  /* The app's own colours: web/src/styles/tokens.css (--s1, --fg, --muted, --line, --go-bg). */
+  :root { color-scheme: light dark; --bg:#fbfaf5; --fg:#10130f; --muted:#555b52; --line:#d6d2c3; --accent:#10130f; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#131614; --fg:#f2f4ee; --muted:#9ba39a; --line:#262b27; --accent:#c8ff2e; } }
   * { box-sizing: border-box; }
   body { margin:0; padding:14px 16px; font:14px/1.4 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
   h1 { font-size:15px; margin:0 0 2px; }

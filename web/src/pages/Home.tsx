@@ -3,7 +3,7 @@ import type { ActionItem, Panel } from '../../../shared/types.ts';
 import { labelThread, refresh, sendMessage } from '../actions.ts';
 import { api, errorText, panelFrameUrl } from '../api.ts';
 import { ConsentBar } from '../components/cards.tsx';
-import { Composer, STARTER_PROMPTS } from '../components/thread.tsx';
+import { Composer, useStarterPrompts } from '../components/thread.tsx';
 import { Arrow, ConfirmDialog, ErrorNote, Icon, PromptChip, Spinner, WithArrows } from '../components/ui.tsx';
 import { dayKey, formatTime, greeting, relativeTime } from '../lib/format.ts';
 import { navigate, threadHref } from '../router.ts';
@@ -238,6 +238,7 @@ export function HomePage() {
   const mainThreadId = useStore((s) => s.mainThreadId);
   const [creating, setCreating] = useState(false);
   const sendToMain = useSendToMain();
+  const starters = useStarterPrompts();
 
   useEffect(() => {
     refresh('memories').catch(() => {}); // only for the count in the strip
@@ -322,7 +323,7 @@ export function HomePage() {
               <SectionHead id="start-h" title="Start here" />
               <p className="muted">Tap one. Vector takes it from there.</p>
               <div className="prompt-chips">
-                {STARTER_PROMPTS.map((prompt) => (
+                {starters.map((prompt) => (
                   <PromptChip key={prompt} text={prompt} onPick={pick} />
                 ))}
               </div>

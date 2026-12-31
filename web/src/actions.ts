@@ -12,6 +12,7 @@ import type {
   ServerEvent,
 } from '../../shared/types.ts';
 import { api, ApiError, errorText, setUnauthorizedHandler } from './api.ts';
+import { browserTimezone } from './lib/format.ts';
 import { claimRun, noteEvent, silence } from './lib/voiceOut.ts';
 import {
   emptyThread,
@@ -84,7 +85,7 @@ export async function signIn(email: string, password: string): Promise<void> {
 }
 
 export async function signUp(name: string, email: string, password: string): Promise<void> {
-  await api.signup({ name, email, password });
+  await api.signup({ name, email, password, timezone: browserTimezone() });
   setState(() => initialState('loading'));
   await boot();
 }

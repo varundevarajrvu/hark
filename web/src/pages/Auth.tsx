@@ -96,7 +96,7 @@ export function AuthPage() {
             {creating ? 'Create account' : 'Sign in'}
             <Arrow />
           </button>
-          <p className="label auth-foot">Self-hosted · your data stays on this server</p>
+          <p className="label auth-foot">Self-hosted · your data is stored on your server</p>
         </form>
       </main>
     </div>
